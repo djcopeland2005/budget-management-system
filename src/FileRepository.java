@@ -8,6 +8,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Base64;
+import java.time.YearMonth;
+import java.util.Map;
+import java.util.HashMap;
 
 public class FileRepository {
     private final Path dataDirectory;
@@ -92,4 +95,55 @@ public class FileRepository {
             StandardCharsets.UTF_8
         );
     }
+
+    public void saveBudgets(Map<YearMonth, BigDecimal> budgets)throws IOException {
+
+        Files.createDirectories(dataDirectory);
+
+        List<String> lines = new ArrayList<>();
+
+        for (Map.Entry<YearMonth, BigDecimal> entry :
+                budgets.entrySet()) {
+
+            String line = entry.getKey() + ","
+                + entry.getValue().toPlainString();
+
+            lines.add(line);
+        }
+
+        Files.write(budgetsFile, lines, StandardCharsets.UTF_8);
+    }
+
+    public Map<YearMonth, BigDecimal> loadBudgets() throws IOException {
+
+        Map<YearMonth, BigDecimal> budgets = new HashMap<>();
+
+        if (!Files.exists(budgetsFile)) {
+            return budgets;
+        }
+
+        List<String> lines = Files.readAllLines(
+            budgetsFile, StandardCharsets.UTF_8
+        );
+
+        for (String line : lines) {
+            if (line.isBlank()) {
+                continue;
+            }
+
+            String[] parts = line.split(",", -1);
+
+            if (parts.length != 2) {
+                throw new IOException("Invalid budget record");
+            }
+
+            YearMonth month = YearMonth.parse(parts[0]);
+            BigDecimal amount = new BigDecimal(parts[1]);
+
+            budgets.put(month, amount);
+        }
+
+        return budgets;
+    }
+
 }
