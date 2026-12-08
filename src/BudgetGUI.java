@@ -24,6 +24,14 @@ public class BudgetGUI extends JFrame {
     private JButton editButton;
     private JButton deleteButton;
 
+    private JComboBox<YearMonth> monthSelector;
+
+    private JLabel budgetLabel;
+    private JLabel spendingLabel;
+    private JLabel remainingLabel;
+
+    private JButton setBudgetButton;
+
     public BudgetGUI() {
         expenseManager = new ExpenseManager();
         budgetManager = new BudgetManager(expenseManager);
@@ -38,6 +46,7 @@ public class BudgetGUI extends JFrame {
 
         initializeGUI();
         loadData();
+        refreshMonthOptions();
         refreshTable();
     }
 
@@ -45,7 +54,7 @@ public class BudgetGUI extends JFrame {
         setLayout(new BorderLayout(10, 10));
 
         JLabel title = new JLabel(
-            "Expense Manager", SwingConstants.CENTER
+            "Budget Management System", SwingConstants.CENTER
         );
 
         title.setFont(new Font("Arial", Font.BOLD, 24));
@@ -58,6 +67,19 @@ public class BudgetGUI extends JFrame {
         topPanel.add(title, BorderLayout.NORTH);
 
         JPanel filterPanel = new JPanel();
+
+        monthSelector = new JComboBox<>();
+
+        YearMonth currentMonth = YearMonth.now();
+
+        for (int i = -12; i <= 12; i++) {
+            monthSelector.addItem(currentMonth.plusMonths(i));
+        }
+
+        monthSelector.setSelectedItem(currentMonth);
+
+        filterPanel.add(new JLabel("Month:"));
+        filterPanel.add(monthSelector);
 
         String[] categories = {
             "All",
@@ -74,7 +96,38 @@ public class BudgetGUI extends JFrame {
         filterPanel.add(new JLabel("Category:"));
         filterPanel.add(categoryFilter);
 
-        topPanel.add(filterPanel, BorderLayout.SOUTH);
+        topPanel.add(filterPanel, BorderLayout.CENTER);
+
+        JPanel budgetPanel = new JPanel(new GridLayout(2, 1));
+
+        JPanel summaryPanel = new JPanel(new GridLayout(1, 3));
+
+        budgetLabel = new JLabel(
+            "Monthly Budget: $0.00", SwingConstants.CENTER
+        );
+
+        spendingLabel = new JLabel(
+            "Total Spending: $0.00", SwingConstants.CENTER
+        );
+
+        remainingLabel = new JLabel(
+            "Remaining Budget: $0.00", SwingConstants.CENTER
+        );
+
+        summaryPanel.add(budgetLabel);
+        summaryPanel.add(spendingLabel);
+        summaryPanel.add(remainingLabel);
+
+        JPanel budgetButtonPanel = new JPanel();
+
+        setBudgetButton = new JButton("Set Monthly Budget");
+
+        budgetButtonPanel.add(setBudgetButton);
+
+        budgetPanel.add(summaryPanel);
+        budgetPanel.add(budgetButtonPanel);
+
+        topPanel.add(budgetPanel, BorderLayout.SOUTH);
 
         add(topPanel, BorderLayout.NORTH);
 
@@ -114,6 +167,8 @@ public class BudgetGUI extends JFrame {
 
         add(buttonPanel, BorderLayout.SOUTH);
         categoryFilter.addActionListener(e -> refreshTable());
+        monthSelector.addActionListener(e -> refreshTable());
+        setBudgetButton.addActionListener(e -> setMonthlyBudget());
     }
 
     private void loadData() {
@@ -145,15 +200,22 @@ public class BudgetGUI extends JFrame {
     }
 
     private void refreshTable() {
+        YearMonth selectedMonth =
+            (YearMonth) monthSelector.getSelectedItem();
+
         String selectedCategory =
             (String) categoryFilter.getSelectedItem();
 
-        if ("All".equals(selectedCategory)) {
-            displayedExpenses = expenseManager.getAllExpenses();
-        } else {
-            displayedExpenses = expenseManager.filterByCategory(
-                selectedCategory
-            );
+        displayedExpenses = new ArrayList<>();
+
+        for (Expense expense :
+                expenseManager.getExpensesByMonth(selectedMonth)) {
+
+            if ("All".equals(selectedCategory) ||
+                expense.getCategory().equalsIgnoreCase(selectedCategory)) {
+
+                displayedExpenses.add(expense);
+            }
         }
 
         tableModel.setRowCount(0);
@@ -166,6 +228,7 @@ public class BudgetGUI extends JFrame {
                 "$" + expense.getAmount().toPlainString()
             });
         }
+        refreshBudgetSummary();
     }
 
     private void addExpense() {
@@ -175,6 +238,7 @@ public class BudgetGUI extends JFrame {
             expenseManager.addExpense(expense);
 
             if (saveExpenses()) {
+                refreshMonthOptions();
                 refreshTable();
             } else {
                 expenseManager.deleteExpense(expense.getId());
@@ -244,6 +308,7 @@ public class BudgetGUI extends JFrame {
             );
 
             if (saveExpenses()) {
+                refreshMonthOptions();
                 refreshTable();
             } else {
                 expenseManager.editExpense(
@@ -284,4 +349,112 @@ public class BudgetGUI extends JFrame {
             }
         }
     }
+
+    private void includeMonth(YearMonth month) {
+        for (int i = 0; i < monthSelector.getItemCount(); i++) {
+            if (month.equals(monthSelector.getItemAt(i))) {
+                return;
+            }
+        }
+
+        monthSelector.addItem(month);
+    }
+
+    private void refreshMonthOptions() {
+        for (Expense expense : expenseManager.getAllExpenses()) {
+            includeMonth(YearMonth.from(expense.getDate()));
+        }
+
+        for (YearMonth month : budgetManager.getAllBudgets().keySet()) {
+            includeMonth(month);
+        }
+    }
+
+    private void refreshBudgetSummary() {
+        YearMonth selectedMonth =
+            (YearMonth) monthSelector.getSelectedItem();
+
+        BigDecimal budget =
+            budgetManager.getBudget(selectedMonth);
+
+        BigDecimal spending =
+            budgetManager.getTotalSpending(selectedMonth);
+
+        BigDecimal remaining =
+            budgetManager.getRemainingBudget(selectedMonth);
+
+        budgetLabel.setText(
+            "Monthly Budget: $" + budget.setScale(2).toPlainString()
+        );
+
+        spendingLabel.setText(
+            "Total Spending: $" + spending.setScale(2).toPlainString()
+        );
+
+        remainingLabel.setText(
+            "Remaining Budget: $" + remaining.setScale(2).toPlainString()
+        );
+    }
+
+
+    private void setMonthlyBudget() {
+        YearMonth selectedMonth =
+            (YearMonth) monthSelector.getSelectedItem();
+
+        String input = JOptionPane.showInputDialog(
+            this,
+            "Enter monthly budget for " + selectedMonth + ":",
+            budgetManager.getBudget(selectedMonth).toPlainString()
+        );
+
+        if (input == null) {
+            return;
+        }
+
+        try {
+            BigDecimal amount = new BigDecimal(input.trim());
+
+            if (amount.signum() < 0) {
+                throw new IllegalArgumentException(
+                    "Budget cannot be negative."
+                );
+            }
+
+            if (amount.stripTrailingZeros().scale() > 2) {
+                throw new IllegalArgumentException(
+                    "Budget cannot have more than two decimal places."
+                );
+            }
+
+            amount = amount.setScale(2);
+
+            Map<YearMonth, BigDecimal> updatedBudgets =
+                budgetManager.getAllBudgets();
+
+            updatedBudgets.put(selectedMonth, amount);
+
+            repository.saveBudgets(updatedBudgets);
+
+            budgetManager.setBudget(selectedMonth, amount);
+
+            refreshBudgetSummary();
+
+        } catch (IllegalArgumentException e) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Please enter a valid non-negative budget amount.",
+                "Input Error",
+                JOptionPane.ERROR_MESSAGE
+            );
+
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Unable to save budget: " + e.getMessage(),
+                "Save Error",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
+
 }
